@@ -1,5 +1,5 @@
 Markdown
-# Investigación de Arquitectura Android — Holocrón Galáctico
+# Investiga[]()ción de Arquitectura Android — Holocrón Galáctico
 
 ## Tema 1 — Arquitectura recomendada por Google
 1. **Capas y responsabilidades:** Google recomienda dividir la app en **Capa de UI** (muestra datos en pantalla y captura eventos del usuario) y **Capa de Datos** (contiene la lógica de negocio y expone los datos de la app). Opcionalmente se usa una **Capa de Dominio** entre ambas para encapsular lógica compleja reutilizable.
@@ -10,7 +10,7 @@ Markdown
                 PersonajesViewModel, DetalleViewModel, PeliculasViewModel (UiStates)
                      │ (solo lee StateFlow / envía eventos)
                      ▼
-[Capa de Datos] StarWarsRepository (SSOT de red y limpieza)
+[Capa de Dato[gradle.properties](gradle.properties)s] StarWarsRepository (SSOT de red y limpieza)
                 StarWarsMappers + Modelos (Personaje, DetallePersonaje, Pelicula)
                 StarWarsApiService (Retrofit) + DTOs + RetrofitClient
 Fuentes:

@@ -1,4 +1,4 @@
-package co.edu.ucaldas.holocron
+package co.edu.ucaldas.holocron.data.model
 
 data class DetallePersonaje(
     val id: Int,

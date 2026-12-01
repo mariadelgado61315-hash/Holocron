@@ -1,4 +1,4 @@
-package co.edu.ucaldas.holocron
+package co.edu.ucaldas.holocron.data.remote.dto
 
 data class RespuestaPaginadaDto<T>(
     val count: Int,
