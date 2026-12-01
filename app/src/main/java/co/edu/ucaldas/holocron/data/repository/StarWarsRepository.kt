@@ -54,20 +54,28 @@ class StarWarsRepository(
         val personajeDto = apiService.getPersonaje(id)
 
         coroutineScope {
+            val planetaDeferred = async {
+                val planetaId = personajeDto.homeworld.idDesdeUrl()
+                if (planetaId > 0) {
+                    runCatching { apiService.getPlaneta(planetaId).name }
+                        .getOrDefault("Desconocido")
+                        .ifBlank { "Desconocido" }
+                } else {
+                    "Desconocido"
+                }
+            }
+
             val peliculasDeferred = personajeDto.films.map { urlPelicula ->
                 async { apiService.getPelicula(urlPelicula.idDesdeUrl()) }
             }
 
+            val nombrePlaneta = planetaDeferred.await()
             val peliculas = peliculasDeferred.awaitAll()
                 .sortedBy { it.episodeId }
                 .map { it.title }
 
-            val planetaTexto = personajeDto.homeworld
-                .takeIf { it.isNotBlank() && !it.equals("unknown", true) && !it.equals("n/a", true) }
-                ?: "Desconocido"
-
             val detalle = personajeDto.toDetalle(
-                planeta = planetaTexto,
+                planeta = nombrePlaneta,
                 peliculas = peliculas
             )
             Log.d("Holocron", "Detalle $id en ${System.currentTimeMillis() - inicio} ms")
