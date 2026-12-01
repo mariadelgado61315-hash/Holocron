@@ -1,35 +1,78 @@
 package co.edu.ucaldas.holocron.data.repository
 
-import co.edu.ucaldas.holocron.data.mapper.toDomain
+import android.util.Log
+import co.edu.ucaldas.holocron.data.mapper.idDesdeUrl
+import co.edu.ucaldas.holocron.data.mapper.toDetalle
+import co.edu.ucaldas.holocron.data.mapper.toPaginaPersonajes
+import co.edu.ucaldas.holocron.data.mapper.toPelicula
+import co.edu.ucaldas.holocron.data.model.DetallePersonaje
 import co.edu.ucaldas.holocron.data.model.PaginaPersonajes
 import co.edu.ucaldas.holocron.data.model.Pelicula
-import co.edu.ucaldas.holocron.data.model.Personaje
 import co.edu.ucaldas.holocron.data.remote.RetrofitClient
 import co.edu.ucaldas.holocron.data.remote.StarWarsApiService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
-
-    class StarWarsRepository(
-private val apiService: StarWarsApiService = RetrofitClient.api
+class StarWarsRepository(
+    private val apiService: StarWarsApiService = RetrofitClient.api
 ) {
 
+    private suspend fun <T> safeCall(block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Holocron", "Fallo de red: ${e::class.simpleName}", e)
+            Result.failure(e)
+        }
 
-    suspend fun obtenerPersonajes(page: Int = 1): PaginaPersonajes {
-        return apiService.getPersonajes(page).toDomain()
+    suspend fun obtenerPersonajes(page: Int = 1): Result<PaginaPersonajes> = safeCall {
+        Log.d("Holocron", "GET people/?page=$page")
+        val respuesta = apiService.getPersonajes(page)
+        respuesta.results.toPaginaPersonajes(
+            total = respuesta.count,
+            siguienteUrl = respuesta.next,
+            anteriorUrl = respuesta.previous
+        )
     }
 
-    suspend fun buscarPersonajes(texto: String): PaginaPersonajes {
-        return apiService.buscarPersonajes(texto).toDomain()
+    suspend fun buscarPersonajes(texto: String): Result<PaginaPersonajes> = safeCall {
+        Log.d("Holocron", "GET people/?search=$texto")
+        val respuesta = apiService.buscarPersonajes(texto)
+        respuesta.results.toPaginaPersonajes(
+            total = respuesta.count,
+            siguienteUrl = respuesta.next,
+            anteriorUrl = respuesta.previous
+        )
     }
 
-    suspend fun obtenerPersonaje(id: Int): Personaje {
-        return apiService.getPersonaje(id).toDomain()
+    suspend fun obtenerDetalle(id: Int): Result<DetallePersonaje> = safeCall {
+        val inicio = System.currentTimeMillis()
+        val personajeDto = apiService.getPersonaje(id)
+
+        coroutineScope {
+            val peliculasDeferred = personajeDto.films.map { urlPelicula ->
+                async { apiService.getPelicula(urlPelicula.idDesdeUrl()) }
+            }
+
+            val peliculas = peliculasDeferred.awaitAll().map { it.title }
+
+            val detalle = personajeDto.toDetalle(
+                planeta = personajeDto.homeworld,
+                peliculas = peliculas
+            )
+            Log.d("Holocron", "Detalle $id en ${System.currentTimeMillis() - inicio} ms")
+            detalle
+        }
     }
 
-    suspend fun obtenerPeliculas(): List<Pelicula> {
-        return apiService.getPeliculas().results.map { it.toDomain() }
-    }
-
-    suspend fun obtenerPelicula(id: Int): Pelicula {
-        return apiService.getPelicula(id).toDomain()
+    suspend fun obtenerPeliculas(): Result<List<Pelicula>> = safeCall {
+        Log.d("Holocron", "GET films/")
+        apiService.getPeliculas().results
+            .map { it.toPelicula() }
+            .sortedBy { it.episodio }
     }
 }

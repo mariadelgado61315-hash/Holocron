@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -31,11 +33,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import co.edu.ucaldas.holocron.data.model.Pelicula
 import co.edu.ucaldas.holocron.data.model.Personaje
 import co.edu.ucaldas.holocron.ui.theme.HolocronTheme
 import co.edu.ucaldas.holocron.viewmodel.StarWarsViewModel
@@ -46,7 +52,77 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HolocronTheme {
-                HolocronScreen()
+                var pantallaActual by rememberSaveable { mutableStateOf("home") }
+                var personajeSeleccionadoId by rememberSaveable { mutableStateOf<Int?>(null) }
+
+                when (pantallaActual) {
+                    "home" -> HomeScreen(
+                        onIrPersonajes = { pantallaActual = "personajes" },
+                        onIrPeliculas = { pantallaActual = "peliculas" }
+                    )
+
+                    "personajes" -> HolocronScreen(
+                        onVolver = { pantallaActual = "home" },
+                        onAbrirDetalle = { id ->
+                            personajeSeleccionadoId = id
+                            pantallaActual = "detalle"
+                        }
+                    )
+
+                    "detalle" -> DetallePlaceholderScreen(
+                        personajeId = personajeSeleccionadoId ?: 1,
+                        onVolver = { pantallaActual = "personajes" }
+                    )
+
+                    "peliculas" -> PeliculasPlaceholderScreen(
+                        onVolver = { pantallaActual = "home" }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    onIrPersonajes: () -> Unit,
+    onIrPeliculas: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Holocrón Galáctico") }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "Holocrón Galáctico",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = onIrPersonajes,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Personajes")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onIrPeliculas,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Películas")
             }
         }
     }
@@ -55,6 +131,8 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HolocronScreen(
+    onVolver: () -> Unit,
+    onAbrirDetalle: (Int) -> Unit,
     viewModel: StarWarsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -63,7 +141,12 @@ fun HolocronScreen(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Holocron - Star Wars") }
+                title = { Text("Holocron - Star Wars") },
+                navigationIcon = {
+                    TextButton(onClick = onVolver) {
+                        Text("Volver")
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -75,20 +158,29 @@ fun HolocronScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = uiState.consultaBusqueda,
-                onValueChange = { viewModel.actualizarBusqueda(it) },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("Buscar personaje (ej. Luke, Leia...)") },
-                trailingIcon = {
-                    if (uiState.consultaBusqueda.isNotEmpty()) {
-                        TextButton(onClick = { viewModel.actualizarBusqueda("") }) {
-                            Text("Limpiar")
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = uiState.consultaBusqueda,
+                    onValueChange = { viewModel.actualizarBusqueda(it) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Buscar personaje (ej. Luke, Leia...)") },
+                    trailingIcon = {
+                        if (uiState.consultaBusqueda.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.actualizarBusqueda("") }) {
+                                Text("Limpiar")
+                            }
                         }
                     }
+                )
+                Button(onClick = { viewModel.actualizarBusqueda(uiState.consultaBusqueda) }) {
+                    Text("Buscar")
                 }
-            )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -137,13 +229,11 @@ fun HolocronScreen(
                         itemsIndexed(
                             items = uiState.personajes,
                             key = { index, personaje -> "${personaje.id}_${personaje.nombre}_$index" }
-                        ) { index, personaje ->
-                            if (index >= uiState.personajes.lastIndex - 2) {
-                                LaunchedEffect(uiState.personajes.size, uiState.hayMasPaginas) {
-                                    viewModel.cargarSiguientePagina()
-                                }
-                            }
-                            PersonajeCard(personaje = personaje)
+                        ) { _, personaje ->
+                            PersonajeCard(
+                                personaje = personaje,
+                                onClick = { onAbrirDetalle(personaje.id) }
+                            )
                         }
 
                         if (uiState.estaCargando) {
@@ -157,6 +247,15 @@ fun HolocronScreen(
                                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
                                 }
                             }
+                        } else if (uiState.hayMasPaginas) {
+                            item {
+                                Button(
+                                    onClick = { viewModel.cargarSiguientePagina() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Cargar más")
+                                }
+                            }
                         }
                     }
                 }
@@ -166,9 +265,14 @@ fun HolocronScreen(
 }
 
 @Composable
-fun PersonajeCard(personaje: Personaje) {
+fun PersonajeCard(
+    personaje: Personaje,
+    onClick: () -> Unit
+) {
     Card(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -194,6 +298,152 @@ fun PersonajeCard(personaje: Personaje) {
             }
             Text(
                 text = "Altura: ${personaje.alturaCm?.let { "$it cm" } ?: "N/A"}  •  Peso: ${personaje.masaKg?.let { "$it kg" } ?: "N/A"}",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetallePlaceholderScreen(
+    personajeId: Int,
+    onVolver: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Detalle del personaje") },
+                navigationIcon = {
+                    TextButton(onClick = onVolver) {
+                        Text("Volver")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Personaje ID: $personajeId")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PeliculasPlaceholderScreen(
+    onVolver: () -> Unit,
+    viewModel: StarWarsViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        if (uiState.peliculas.isEmpty() && !uiState.cargandoPeliculas) {
+            viewModel.cargarPeliculas()
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Películas") },
+                navigationIcon = {
+                    TextButton(onClick = onVolver) {
+                        Text("Volver")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        when {
+            uiState.cargandoPeliculas && uiState.peliculas.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+
+            uiState.errorPeliculas != null && uiState.peliculas.isEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = uiState.errorPeliculas ?: "Error al cargar películas",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { viewModel.cargarPeliculas() }) {
+                        Text("Reintentar")
+                    }
+                }
+            }
+
+            uiState.peliculas.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No hay películas disponibles.")
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = uiState.peliculas,
+                        key = { "${it.id}_${it.episodio}_${it.titulo}" }
+                    ) { pelicula ->
+                        PeliculaCard(pelicula = pelicula)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeliculaCard(pelicula: Pelicula) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = pelicula.titulo,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Episodio ${pelicula.episodio} • Director: ${pelicula.director}",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = "Estreno: ${pelicula.fechaEstreno}",
                 style = MaterialTheme.typography.bodySmall
             )
         }

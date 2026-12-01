@@ -5,121 +5,149 @@ import androidx.lifecycle.viewModelScope
 import co.edu.ucaldas.holocron.data.model.Pelicula
 import co.edu.ucaldas.holocron.data.model.Personaje
 import co.edu.ucaldas.holocron.data.repository.StarWarsRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class HolocronUiState(
-    val estaCargando: Boolean = false,
+data class StarWarsUiState(
     val personajes: List<Personaje> = emptyList(),
     val peliculas: List<Pelicula> = emptyList(),
     val consultaBusqueda: String = "",
     val paginaActual: Int = 1,
+    val totalPersonajes: Int = 0,
     val hayMasPaginas: Boolean = false,
-    val mensajeError: String? = null
+    val estaCargando: Boolean = false,
+    val cargandoPeliculas: Boolean = false,
+    val mensajeError: String? = null,
+    val errorPeliculas: String? = null
 )
 
 class StarWarsViewModel(
     private val repository: StarWarsRepository = StarWarsRepository()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HolocronUiState())
-    val uiState: StateFlow<HolocronUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(StarWarsUiState())
+    val uiState: StateFlow<StarWarsUiState> = _uiState.asStateFlow()
+
+    private var busquedaJob: Job? = null
 
     init {
         cargarPersonajes(pagina = 1, limpiarLista = true)
         cargarPeliculas()
     }
 
-    fun cargarPersonajes(pagina: Int = 1, limpiarLista: Boolean = false) {
+    fun cargarPeliculas() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(cargandoPeliculas = true, errorPeliculas = null) }
+            repository.obtenerPeliculas()
+                .onSuccess { listaPeliculas ->
+                    _uiState.update {
+                        it.copy(
+                            cargandoPeliculas = false,
+                            peliculas = listaPeliculas,
+                            errorPeliculas = null
+                        )
+                    }
+                }
+                .onFailure { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            cargandoPeliculas = false,
+                            errorPeliculas = throwable.message ?: "Error al cargar películas"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun actualizarBusqueda(nuevoTexto: String) {
+        _uiState.update { it.copy(consultaBusqueda = nuevoTexto) }
+
+        busquedaJob?.cancel()
+        busquedaJob = viewModelScope.launch {
+            delay(250)
+            val textoLimpio = nuevoTexto.trim()
+            if (textoLimpio.isEmpty()) {
+                cargarPersonajes(pagina = 1, limpiarLista = true)
+            } else {
+                buscarPersonajesRemoto(textoLimpio)
+            }
+        }
+    }
+
+    fun cargarPersonajes(pagina: Int = 1, limpiarLista: Boolean = true) {
+        val consultaActual = _uiState.value.consultaBusqueda.trim()
+        if (consultaActual.isNotEmpty()) {
+            buscarPersonajesRemoto(consultaActual)
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(estaCargando = true, mensajeError = null) }
-            try {
-                val respuesta = repository.obtenerPersonajes(page = pagina)
-                _uiState.update { estado ->
-                    val listaActualizada = if (limpiarLista || pagina == 1) {
-                        respuesta.personajes
-                    } else {
-                        estado.personajes + respuesta.personajes
+            repository.obtenerPersonajes(page = pagina)
+                .onSuccess { respuesta ->
+                    _uiState.update { actual ->
+                        val listaActualizada = if (limpiarLista || pagina == 1) {
+                            respuesta.personajes
+                        } else {
+                            actual.personajes + respuesta.personajes
+                        }
+                        actual.copy(
+                            estaCargando = false,
+                            personajes = listaActualizada,
+                            paginaActual = pagina,
+                            totalPersonajes = respuesta.total,
+                            hayMasPaginas = respuesta.siguienteUrl != null,
+                            mensajeError = null
+                        )
                     }
-                    estado.copy(
-                        estaCargando = false,
-                        personajes = listaActualizada,
-                        paginaActual = pagina,
-                        hayMasPaginas = respuesta.siguienteUrl != null,
-                        mensajeError = null
-                    )
                 }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        estaCargando = false,
-                        mensajeError = e.localizedMessage ?: "No se pudieron cargar los personajes"
-                    )
+                .onFailure { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            estaCargando = false,
+                            mensajeError = throwable.message ?: "Error al cargar personajes"
+                        )
+                    }
                 }
-            }
         }
     }
 
     fun cargarSiguientePagina() {
-        val estado = _uiState.value
-        if (!estado.estaCargando && estado.hayMasPaginas && estado.consultaBusqueda.isBlank()) {
-            cargarPersonajes(pagina = estado.paginaActual + 1, limpiarLista = false)
+        val estadoActual = _uiState.value
+        if (!estadoActual.estaCargando && estadoActual.hayMasPaginas && estadoActual.consultaBusqueda.isBlank()) {
+            cargarPersonajes(pagina = estadoActual.paginaActual + 1, limpiarLista = false)
         }
     }
 
-    fun actualizarBusqueda(texto: String) {
-        _uiState.update { it.copy(consultaBusqueda = texto) }
-        if (texto.isBlank()) {
-            cargarPersonajes(pagina = 1, limpiarLista = true)
-        } else {
-            buscarPersonajes(texto)
-        }
-    }
-
-    fun buscarPersonajes(texto: String = _uiState.value.consultaBusqueda) {
-        val termino = texto.trim()
-        if (termino.isEmpty()) {
-            cargarPersonajes(pagina = 1, limpiarLista = true)
-            return
-        }
+    private fun buscarPersonajesRemoto(texto: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(estaCargando = true, mensajeError = null) }
-            try {
-                val respuesta = repository.buscarPersonajes(termino)
-                _uiState.update {
-                    it.copy(
-                        estaCargando = false,
-                        personajes = respuesta.personajes,
-                        hayMasPaginas = respuesta.siguienteUrl != null,
-                        mensajeError = null
-                    )
+            repository.buscarPersonajes(texto)
+                .onSuccess { respuesta ->
+                    _uiState.update {
+                        it.copy(
+                            estaCargando = false,
+                            personajes = respuesta.personajes,
+                            paginaActual = 1,
+                            totalPersonajes = respuesta.total,
+                            hayMasPaginas = respuesta.siguienteUrl != null,
+                            mensajeError = null
+                        )
+                    }
                 }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        estaCargando = false,
-                        mensajeError = e.localizedMessage ?: "Error al buscar personajes"
-                    )
+                .onFailure { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            estaCargando = false,
+                            mensajeError = throwable.message ?: "Error al buscar personajes"
+                        )
+                    }
                 }
-            }
         }
-    }
-
-    fun cargarPeliculas() {
-        viewModelScope.launch {
-            try {
-                val listaPeliculas = repository.obtenerPeliculas()
-                _uiState.update { it.copy(peliculas = listaPeliculas) }
-            } catch (_: Exception) {
-                // Evita tapar el estado principal si solo falla la carga secundaria de películas
-            }
-        }
-    }
-
-    fun limpiarError() {
-        _uiState.update { it.copy(mensajeError = null) }
     }
 }
