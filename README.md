@@ -70,3 +70,15 @@ suspend fun obtenerDetalle(id: Int): Result<DetallePersonaje> = safeCall {
         detalle
     }
 }
+
+
+Cancelación estructurada y manejo de errores
+private suspend fun <T> safeCall(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("Holocron", "Fallo de red: ${e::class.simpleName}", e)
+        Result.failure(e)
+    }
