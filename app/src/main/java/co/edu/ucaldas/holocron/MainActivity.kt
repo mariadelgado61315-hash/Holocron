@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HolocronTheme {
+                val starWarsViewModel: StarWarsViewModel = viewModel()
                 var pantallaActual by rememberSaveable { mutableStateOf("home") }
                 var personajeSeleccionadoId by rememberSaveable { mutableStateOf<Int?>(null) }
 
@@ -66,16 +68,22 @@ class MainActivity : ComponentActivity() {
                         onAbrirDetalle = { id ->
                             personajeSeleccionadoId = id
                             pantallaActual = "detalle"
-                        }
+                        },
+                        viewModel = starWarsViewModel
                     )
 
-                    "detalle" -> DetallePlaceholderScreen(
+                    "detalle" -> DetallePersonajeScreen(
                         personajeId = personajeSeleccionadoId ?: 1,
-                        onVolver = { pantallaActual = "personajes" }
+                        onVolver = {
+                            starWarsViewModel.limpiarDetalle()
+                            pantallaActual = "personajes"
+                        },
+                        viewModel = starWarsViewModel
                     )
 
                     "peliculas" -> PeliculasPlaceholderScreen(
-                        onVolver = { pantallaActual = "home" }
+                        onVolver = { pantallaActual = "home" },
+                        viewModel = starWarsViewModel
                     )
                 }
             }
@@ -306,10 +314,21 @@ fun PersonajeCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetallePlaceholderScreen(
+fun DetallePersonajeScreen(
     personajeId: Int,
-    onVolver: () -> Unit
+    onVolver: () -> Unit,
+    viewModel: StarWarsViewModel = viewModel()
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(personajeId) {
+        viewModel.cargarDetallePersonaje(personajeId)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { viewModel.limpiarDetalle() }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -323,14 +342,93 @@ fun DetallePlaceholderScreen(
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Personaje ID: $personajeId")
+        when {
+            uiState.cargandoDetalle -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+
+            uiState.errorDetalle != null -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = uiState.errorDetalle ?: "Error al cargar el detalle",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { viewModel.cargarDetallePersonaje(personajeId) }) {
+                        Text("Reintentar")
+                    }
+                }
+            }
+
+            uiState.detallePersonaje != null -> {
+                val detalle = uiState.detallePersonaje!!
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = detalle.nombre,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text("Planeta natal: ${detalle.planetaNatal}")
+                                Text("Género: ${detalle.genero}")
+                                Text("Año de nacimiento: ${detalle.anioNacimiento}")
+                                Text("Altura: ${detalle.alturaCm?.let { "$it cm" } ?: "Desconocido"}")
+                                Text("Peso: ${detalle.masaKg?.let { "$it kg" } ?: "Desconocido"}")
+                            }
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Películas (${detalle.peliculas.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (detalle.peliculas.isEmpty()) {
+                        item {
+                            Text("Sin películas registradas.")
+                        }
+                    } else {
+                        items(items = detalle.peliculas) { tituloPelicula ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = tituloPelicula,
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

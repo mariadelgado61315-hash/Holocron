@@ -58,10 +58,16 @@ class StarWarsRepository(
                 async { apiService.getPelicula(urlPelicula.idDesdeUrl()) }
             }
 
-            val peliculas = peliculasDeferred.awaitAll().map { it.title }
+            val peliculas = peliculasDeferred.awaitAll()
+                .sortedBy { it.episodeId }
+                .map { it.title }
+
+            val planetaTexto = personajeDto.homeworld
+                .takeIf { it.isNotBlank() && !it.equals("unknown", true) && !it.equals("n/a", true) }
+                ?: "Desconocido"
 
             val detalle = personajeDto.toDetalle(
-                planeta = personajeDto.homeworld,
+                planeta = planetaTexto,
                 peliculas = peliculas
             )
             Log.d("Holocron", "Detalle $id en ${System.currentTimeMillis() - inicio} ms")
