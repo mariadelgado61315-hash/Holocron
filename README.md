@@ -25,3 +25,48 @@ Aplicación móvil desarrollada en Android para gestionar y consultar informaci�
 ## Licencia
 
 Distribuido bajo licencia MIT para fines académicos y de investigación.
+
+## Arquitectura, concurrencia y manejo de errores (Punto 4)
+
+### 4. MVVM, Flujo Unidireccional de Datos (UDF) y Única Fuente de Verdad (SSOT)
+En **Holocrón**, la aplicación sigue **MVVM** con **Jetpack Compose** y **StateFlow**:
+- **Única fuente de verdad (`SSOT`):** el estado de la pantalla (carga, datos, paginación, búsqueda, películas y detalle del personaje) vive en `StarWarsViewModel` y se expone como `StateFlow`.
+- **Flujo unidireccional (`UDF`):** las pantallas observan el estado reactivo y envían eventos/acciones al `ViewModel`; la UI no llama directamente a Retrofit ni manipula DTO.
+
+### 2. Repositorio, resolución en paralelo y mappers
+`StarWarsRepository` centraliza el acceso a `StarWarsApiService`, convierte los DTO (`PersonajeDto`, `PeliculaDto`, `PlanetaDto`, `RespuestaPaginadaDto`) a modelos de dominio mediante mappers (`toDetalle`, `toPaginaPersonajes`, `toPelicula`, `idDesdeUrl`) y resuelve los datos del detalle de forma concurrente:
+
+```kotlin
+suspend fun obtenerDetalle(id: Int): Result<DetallePersonaje> = safeCall {
+    val inicio = System.currentTimeMillis()
+    val personajeDto = apiService.getPersonaje(id)
+
+    coroutineScope {
+        val planetaDeferred = async {
+            val planetaId = personajeDto.homeworld.idDesdeUrl()
+            if (planetaId > 0) {
+                runCatching { apiService.getPlaneta(planetaId).name }
+                    .getOrDefault("Desconocido")
+                    .ifBlank { "Desconocido" }
+            } else {
+                "Desconocido"
+            }
+        }
+
+        val peliculasDeferred = personajeDto.films.map { urlPelicula ->
+            async { apiService.getPelicula(urlPelicula.idDesdeUrl()) }
+        }
+
+        val nombrePlaneta = planetaDeferred.await()
+        val peliculas = peliculasDeferred.awaitAll()
+            .sortedBy { it.episodeId }
+            .map { it.title }
+
+        val detalle = personajeDto.toDetalle(
+            planeta = nombrePlaneta,
+            peliculas = peliculas
+        )
+        Log.d("Holocron", "Detalle $id en${System.currentTimeMillis() - inicio} ms")
+        detalle
+    }
+}
