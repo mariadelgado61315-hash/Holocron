@@ -65,14 +65,22 @@ class StarWarsRepository(
                 }
             }
 
-            val peliculasDeferred = personajeDto.films.map { urlPelicula ->
-                async { apiService.getPelicula(urlPelicula.idDesdeUrl()) }
-            }
+            val peliculasDeferred = personajeDto.films
+                .map { it.idDesdeUrl() }
+                .filter { it > 0 }
+                .distinct()
+                .map { peliculaId ->
+                    async {
+                        runCatching { apiService.getPelicula(peliculaId) }.getOrNull()
+                    }
+                }
 
             val nombrePlaneta = planetaDeferred.await()
             val peliculas = peliculasDeferred.awaitAll()
+                .filterNotNull()
                 .sortedBy { it.episodeId }
                 .map { it.title }
+                .filter { it.isNotBlank() }
 
             val detalle = personajeDto.toDetalle(
                 planeta = nombrePlaneta,
