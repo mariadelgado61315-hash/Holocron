@@ -1,4 +1,4 @@
-package co.edu.ucaldas.holocron.viewmodel
+package co.edu.ucaldas.holocron
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
